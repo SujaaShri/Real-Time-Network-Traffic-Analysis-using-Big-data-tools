@@ -1,0 +1,86 @@
+services:
+  traffic1:
+    build: ./traffic
+    environment:
+      SOURCE: traffic1
+    depends_on:
+      - monitor
+    networks:
+      - client_net
+      - server_net
+
+  traffic2:
+    build: ./traffic
+    environment:
+      SOURCE: traffic2
+    depends_on:
+      - monitor
+    networks:
+      - client_net
+      - server_net
+
+  traffic3:
+    build: ./traffic
+    environment:
+      SOURCE: traffic3
+    depends_on:
+      - monitor
+    networks:
+      - client_net
+      - server_net
+
+  monitor:
+    build: ./monitor
+    ports:
+      - "5000:5000"
+    networks:
+      - client_net
+      - server_net
+
+  kafka:
+    image: apache/kafka:4.1.0
+    container_name: kafka
+    user: root
+    environment:
+      KAFKA_NODE_ID: 1
+      KAFKA_PROCESS_ROLES: "broker,controller"
+      KAFKA_CONTROLLER_QUORUM_VOTERS: "1@kafka:9093"
+      KAFKA_LISTENERS: "PLAINTEXT://0.0.0.0:9092,CONTROLLER://0.0.0.0:9093"
+      KAFKA_ADVERTISED_LISTENERS: "PLAINTEXT://kafka:9092"
+      KAFKA_LISTENER_SECURITY_PROTOCOL_MAP: "PLAINTEXT:PLAINTEXT,CONTROLLER:PLAINTEXT"
+      KAFKA_CONTROLLER_LISTENER_NAMES: "CONTROLLER"
+      KAFKA_LOG_DIRS: "/kafka-logs"
+    ports:
+      - "9092:9092"
+      - "9093:9093"
+    volumes:
+      - kafka_data:/kafka-logs
+    networks:
+      - server_net
+
+  spark:
+    image: apache/spark:3.4.1
+    depends_on:
+      - kafka
+    volumes:
+      - ./spark:/opt/spark/work-dir  # mount your spark_consumer.py here
+      - ivy_cache:/home/spark/.ivy2
+    user: root
+    environment:
+      - SPARK_LOCAL_IP=spark
+    command: >
+      - bash
+      - -c
+      - "mkdir -p /home/spark/.ivy2/cache && /opt/spark/bin/spark-submit --packages org.apache.spark:spark-sql-kafka-0-10_2.12:3.4.1 --conf spark.driver.host=spark /opt/spark/work-dir/spark_consumer.py"
+    networks:
+      - server_net
+    ports:
+      - "4040:4040"  # Spark UI
+
+volumes:
+  kafka_data:
+
+networks:
+  client_net:
+  server_net:
+

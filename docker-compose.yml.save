@@ -1,0 +1,62 @@
+version: '3.9'
+
+services:
+  kafka:
+    image: bitnami/kafka:latest
+    environment:
+      - KAFKA_BROKER_ID=1
+      - KAFKA_LISTENERS=PLAINTEXT://:9092
+      - KAFKA_ADVERTISED_LISTENERS=PLAINTEXT://kafka:9092
+      - KAFKA_ZOOKEEPER_CONNECT=zookeeper:2181
+    depends_on:
+      - zookeeper
+    ports:
+      - "9092:9092"
+
+  zookeeper:
+    image: bitnami/zookeeper:latest
+    environment:
+      - ALLOW_ANONYMOUS_LOGIN=yes
+    ports:
+      - "2181:2181"
+
+  spark:
+    image: bitnami/spark:latest
+    environment:
+      - SPARK_MODE=master
+    ports:
+      - "8080:8080"
+
+  monitor:
+    build: ./monitor
+    depends_on:
+      - kafka
+    volumes:
+      - ./monitor:/app
+    command: python3 monitor.py
+
+  ml:
+    build: ./ml
+    depends_on:
+      - spark
+    volumes:
+      - ./ml:/app
+    command: python3 ml_model.py
+
+  traffic1:
+    build: ./traffic
+    volumes:
+      - ./traffic:/app
+    command: python3 client1.py
+
+  traffic2:
+    build: ./traffic
+    volumes:
+      - ./traffic:/app
+    command: python3 client2.py
+
+  traffic3:
+    build: ./traffic
+    volumes:
+      - ./traffic:/app
+    command: python3 attacker.py

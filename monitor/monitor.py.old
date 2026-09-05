@@ -1,0 +1,273 @@
+# ── Dashboard HTML ────────────────────────────────────────────────────────
+DASHBOARD_HTML = """
+<!DOCTYPE html>
+<html>
+<head>
+    <title>Network Traffic Dashboard</title>
+    <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
+    <style>
+        * { margin: 0; padding: 0; box-sizing: border-box; }
+        body { 
+            font-family: 'Segoe UI', sans-serif; 
+            background: #0f1117; 
+            color: #e0e0e0; 
+            padding: 20px; 
+        }
+        h1 { 
+            text-align: center; 
+            color: #00d4ff; 
+            margin-bottom: 25px; 
+            font-size: 1.9em; 
+        }
+        .grid { 
+            display: grid; 
+            grid-template-columns: 1fr 1fr; 
+            gap: 20px; 
+        }
+        .card { 
+            background: #1a1d2e; 
+            border-radius: 12px; 
+            padding: 20px; 
+            border: 1px solid #2a2d3e; 
+        }
+        .card h2 { 
+            color: #00d4ff; 
+            margin-bottom: 15px; 
+            font-size: 1.1em; 
+            text-transform: uppercase; 
+            letter-spacing: 1px; 
+        }
+        .full-width { grid-column: 1 / -1; }
+        canvas { max-height: 340px; }
+        
+        .stat-row { 
+            display: flex; 
+            justify-content: space-between; 
+            padding: 10px 0; 
+            border-bottom: 1px solid #2a2d3e; 
+        }
+        .stat-label { color: #888; }
+        .stat-value { 
+            color: #00ff88; 
+            font-weight: bold; 
+        }
+        .pps { 
+            text-align: center; 
+            font-size: 3em; 
+            color: #00ff88; 
+            font-weight: bold; 
+        }
+        .pps-label { 
+            text-align: center; 
+            color: #888; 
+            font-size: 0.9em; 
+        }
+        .updated { 
+            text-align: center; 
+            color: #555; 
+            font-size: 0.85em; 
+            margin-top: 25px; 
+        }
+        .legend {
+            display: flex;
+            justify-content: center;
+            gap: 30px;
+            margin-top: 12px;
+            font-size: 0.95em;
+        }
+    </style>
+</head>
+<body>
+    <h1>Network Traffic Dashboard</h1>
+    
+    <div class="grid">
+        <!-- Original Cards -->
+        <div class="card">
+            <h2>Packets Per Second</h2>
+            <div class="pps" id="pps">0</div>
+            <div class="pps-label">packets/sec</div>
+        </div>
+
+        <div class="card">
+            <h2>Protocol Breakdown</h2>
+            <canvas id="protocolChart"></canvas>
+        </div>
+
+        <!-- New Actual vs Predicted Chart -->
+        <div class="card full-width">
+            <h2>Actual vs Predicted Traffic (10s intervals)</h2>
+            <canvas id="predChart"></canvas>
+            <div class="legend">
+                <div style="display:flex; align-items:center; gap:8px;">
+                    <span style="color:#00ff88; font-size:18px;">●</span>
+                    <span>Actual Traffic</span>
+                </div>
+                <div style="display:flex; align-items:center; gap:8px;">
+                    <span style="color:#00d4ff; font-size:18px;">●</span>
+                    <span>Predicted Traffic</span>
+                </div>
+            </div>
+        </div>
+
+        <!-- Traffic over time -->
+        <div class="card full-width">
+            <h2>Total Traffic Over Time</h2>
+            <canvas id="timeChart"></canvas>
+        </div>
+
+        <!-- Top source IPs -->
+        <div class="card full-width">
+            <h2>Top Source IPs</h2>
+            <div id="topIps"></div>
+        </div>
+    </div>
+
+    <div class="updated">Last updated: <span id="lastUpdated">--</span></div>
+
+<script>
+// ================== Original Charts ==================
+const protocolChart = new Chart(document.getElementById('protocolChart'), {
+    type: 'doughnut',
+    data: { labels: [], datasets: [{ data: [], backgroundColor: ['#00d4ff','#00ff88','#ff6b6b','#ffd700','#ff9f1c'] }] },
+    options: { responsive: true, plugins: { legend: { labels: { color: '#e0e0e0' } } } }
+});
+
+const timeChart = new Chart(document.getElementById('timeChart'), {
+    type: 'line',
+    data: {
+        labels: [],
+        datasets: [{
+            label: 'Total Bytes',
+            data: [],
+            borderColor: '#00d4ff',
+            backgroundColor: 'rgba(0,212,255,0.1)',
+            fill: true,
+            tension: 0.4
+        }, {
+            label: 'Packet Count',
+            data: [],
+            borderColor: '#00ff88',
+            backgroundColor: 'rgba(0,255,136,0.1)',
+            fill: true,
+            tension: 0.4,
+            yAxisID: 'y2'
+        }]
+    },
+    options: {
+        responsive: true,
+        scales: {
+            x: { ticks: { color: '#888' }, grid: { color: '#2a2d3e' } },
+            y: { ticks: { color: '#888' }, grid: { color: '#2a2d3e' } },
+            y2: { position: 'right', ticks: { color: '#888' }, grid: { display: false } }
+        },
+        plugins: { legend: { labels: { color: '#e0e0e0' } } }
+    }
+});
+
+// ================== New Actual vs Predicted Chart ==================
+const predCtx = document.getElementById('predChart').getContext('2d');
+const predChart = new Chart(predCtx, {
+    type: 'line',
+    data: {
+        labels: [],
+        datasets: [
+            {
+                label: 'Actual Traffic (Mbps)',
+                data: [],
+                borderColor: '#00ff88',
+                backgroundColor: 'rgba(0, 255, 136, 0.1)',
+                borderWidth: 4,
+                tension: 0.35,
+                pointRadius: 3
+            },
+            {
+                label: 'Predicted Traffic (Mbps)',
+                data: [],
+                borderColor: '#00d4ff',
+                backgroundColor: 'rgba(0, 212, 255, 0.1)',
+                borderWidth: 4,
+                tension: 0.35,
+                pointRadius: 3
+            }
+        ]
+    },
+    options: {
+        responsive: true,
+        maintainAspectRatio: false,
+        scales: {
+            x: { ticks: { color: '#888' }, grid: { color: '#2a2d3e' } },
+            y: { ticks: { color: '#888' }, grid: { color: '#2a2d3e' }, title: { display: true, text: 'Traffic (Mbps)', color: '#00d4ff' }}
+        },
+        plugins: { legend: { display: false } }
+    }
+});
+
+// ================== Update Function ==================
+function updateDashboard() {
+    fetch('/api/stats')
+        .then(r => r.json())
+        .then(data => {
+            // PPS
+            document.getElementById('pps').textContent = data.packets_per_second.toFixed(1);
+
+            // Protocol chart
+            const protocols = Object.keys(data.protocol_counts);
+            const counts = protocols.map(p => data.protocol_counts[p].packet_count || 0);
+            protocolChart.data.labels = protocols;
+            protocolChart.data.datasets[0].data = counts;
+            protocolChart.update();
+
+            // Time series
+            if (data.traffic_over_time.length > 0) {
+                timeChart.data.labels = data.traffic_over_time.map(d => d.time);
+                timeChart.data.datasets[0].data = data.traffic_over_time.map(d => d.total_bytes || 0);
+                timeChart.data.datasets[1].data = data.traffic_over_time.map(d => d.packet_count || 0);
+                timeChart.update();
+            }
+
+            // Top IPs
+            const ips = Object.entries(data.top_ips)
+                .sort((a,b) => b[1].packet_count - a[1].packet_count)
+                .slice(0, 10);
+            document.getElementById('topIps').innerHTML = ips.map(([ip, s]) =>
+                `<div class="stat-row">
+                    <span class="stat-label">${ip}</span>
+                    <span class="stat-value">${s.packet_count} pkts / ${(s.total_bytes/1024).toFixed(1)} KB</span>
+                </div>`
+            ).join('');
+
+            document.getElementById('lastUpdated').textContent = data.last_updated || '--';
+        });
+
+    // Update Predicted Chart (demo mode for now)
+    updatePredictionChart();
+}
+
+function updatePredictionChart() {
+    const now = new Date();
+    const labels = [];
+    const actualData = [];
+    const predictedData = [];
+
+    for (let i = -8; i <= 2; i++) {
+        const time = new Date(now.getTime() + i * 10000);
+        labels.push(time.toLocaleTimeString('en-IN', {hour:'2-digit', minute:'2-digit', second:'2-digit'}));
+
+        const base = 65 + Math.sin(i / 5) * 28;
+        actualData.push(parseFloat((base + (Math.random() * 12 - 6)).toFixed(1)));
+        predictedData.push(parseFloat((base + 5 + (Math.random() * 10 - 5)).toFixed(1)));
+    }
+
+    predChart.data.labels = labels;
+    predChart.data.datasets[0].data = actualData;
+    predChart.data.datasets[1].data = predictedData;
+    predChart.update();
+}
+
+// Poll every 2 seconds
+setInterval(updateDashboard, 2000);
+updateDashboard();
+</script>
+</body>
+</html>
+"""
